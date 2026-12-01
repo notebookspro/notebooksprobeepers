@@ -1272,11 +1272,15 @@ function vRetiros(){if(S.retAbierto==null)S.retAbierto=load("retAbierto",false);
   var ab=!!S.retAbierto;
   var cab='<button type="button" class="retbar" data-act="togret" aria-expanded="'+ab+'"><span class="retbar-t">Tienen que retirar equipo <span class="count">'+l.length+'</span>'+(nHoy?' <span class="st" style="background:#d3f9d8;color:#2b8a3e;border-color:#2b8a3e;font-weight:800;vertical-align:middle">🔔 '+nHoy+' vuelve'+(nHoy>1?"n":"")+' hoy</span>':"")+(fut.length?' <span class="sub" style="margin:0;font-size:.8rem">· '+fut.length+' con fecha más adelante</span>':"")+'</span><span class="retbar-c">'+(ab?"Ocultar":"Ver")+' <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></button>';
   if(!ab)return '<div class="panel" style="gap:0;padding:0;border-left:4px solid var(--armado);overflow:hidden">'+cab+'</div>';
-  return '<div class="panel" style="gap:10px;padding:0 0 14px;border-left:4px solid var(--armado);overflow:hidden">'+cab+'<div style="padding:0 18px;display:flex;flex-direction:column;gap:10px"><div><p class="sub" style="margin:0">Marcá en «Vuelve» qué día viene a retirar: hasta ese día no aparece en la lista, y ese día aparece arriba resaltado. Cuando el cliente vuelve, tocá «Volvió»: pasa a la cola de los vendedores con la nota de quién lo atendió, y después Caja solo entrega el equipo.</p></div>'+
+  return '<div class="panel" style="gap:10px;padding:0 0 14px;border-left:4px solid var(--armado);overflow:hidden">'+cab+'<div style="padding:0 18px;display:flex;flex-direction:column;gap:10px"><div><p class="sub" style="margin:0">Marcá en «Vuelve» qué día viene a retirar: hasta ese día no aparece en la lista, y ese día aparece arriba resaltado. Cuando el cliente vuelve, tocá «Volvió»: pasa a la cola de los vendedores con la nota de quién lo atendió, y después Caja solo entrega el equipo. Si alguien ya retiró y quedó acá, tocá «✓ Ya retiró»; si quedó por error, 🗑 lo borra (los dos piden confirmar).</p></div>'+
   (l.length?'<div class="tbl-wrap"><table class="ing"><thead><tr><th>Cliente</th><th>Compra</th><th>Situación</th><th>Vuelve</th><th>Atendió</th><th>Cobró</th><th></th></tr></thead><tbody>'+
   l.map(function(x){var c=x.c,busy=S.volvBusy===c.id;return '<tr'+vueltaFila(vueltaInfo(c))+'><td><b>'+esc(c.nombre)+'</b>'+(c.idCliente?' <span class="mono" style="color:var(--muted)">#'+esc(c.idCliente)+'</span>':"")+(modelosTxt(c)?'<div class="sub" style="margin:0;font-size:.78rem">'+esc(modelosTxt(c))+'</div>':"")+'</td>'+
     '<td class="mono">'+(x.hoy?"Hoy":fechaCorta2(x.dia))+'</td><td>'+stChip(c.estado,c)+'</td><td>'+vueltaCampo(c,x.dia,x.hoy)+'</td><td>'+(credVen(c)?ptag(credVen(c)):"—")+'</td><td>'+(credCaj(c)?ptag(credCaj(c)):"—")+'</td>'+
-    '<td><button type="button" class="btn" '+(x.hoy?'data-act="volvio" data-id="'+c.id+'"':'data-act="volvioret" data-id="'+esc(c.id)+'" data-dia="'+esc(x.dia)+'"')+' style="background:#1c7ed6;border-color:#1c7ed6;color:#fff;font-weight:700;white-space:nowrap"'+(esHoy()&&!busy?"":" disabled")+'>'+(busy?"Enviando…":"↩ Volvió")+'</button></td></tr>'}).join("")+'</tbody></table></div>':'<div class="empty">Nadie tiene que retirar hoy.</div>')+
+    '<td><button type="button" class="btn" '+(x.hoy?'data-act="volvio" data-id="'+c.id+'"':'data-act="volvioret" data-id="'+esc(c.id)+'" data-dia="'+esc(x.dia)+'"')+' style="background:#1c7ed6;border-color:#1c7ed6;color:#fff;font-weight:700;white-space:nowrap"'+(esHoy()&&!busy?"":" disabled")+'>'+(busy?"Enviando…":"↩ Volvió")+'</button>'+
+    ((S.perfil==="recepcion"||S.perfil==="admin")?'<div style="display:flex;gap:6px;margin-top:6px">'+
+      '<button type="button" class="btn" data-act="rtretiro" data-id="'+esc(c.id)+'" data-dia="'+esc(x.dia)+'" style="background:var(--ok);border-color:var(--ok);color:#fff;font-weight:700;white-space:nowrap;padding:6px 10px"'+(busy?" disabled":"")+'>'+(S.rtConf===c.id+"|ok"?"¿Confirmar? ✓":"✓ Ya retiró")+'</button>'+
+      '<button type="button" class="btn" data-act="rtborrar" data-id="'+esc(c.id)+'" data-dia="'+esc(x.dia)+'" style="background:var(--no);border-color:var(--no);color:#fff;white-space:nowrap;padding:6px 10px"'+(busy?" disabled":"")+'>'+(S.rtConf===c.id+"|br"?"¿Borrar? ✓":"🗑")+'</button></div>':"")+
+    '</td></tr>'}).join("")+'</tbody></table></div>':'<div class="empty">Nadie tiene que retirar hoy.</div>')+
   (fut.length?'<div style="display:flex;flex-direction:column;gap:8px"><button type="button" class="btn ghost" data-act="verfut" style="align-self:flex-start">📅 Con fecha más adelante ('+fut.length+') · '+(verFut?"Ocultar":"Ver")+'</button>'+
     (verFut?'<div class="tbl-wrap"><table class="ing"><thead><tr><th>Cliente</th><th>Compra</th><th>Situación</th><th>Vuelve</th></tr></thead><tbody>'+
       fut.map(function(x){var c=x.c;return '<tr><td><b>'+esc(c.nombre)+'</b>'+(c.idCliente?' <span class="mono" style="color:var(--muted)">#'+esc(c.idCliente)+'</span>':"")+(modelosTxt(c)?'<div class="sub" style="margin:0;font-size:.78rem">'+esc(modelosTxt(c))+'</div>':"")+'</td><td class="mono">'+(x.hoy?"Hoy":fechaCorta2(x.dia))+'</td><td>'+stChip(c.estado,c)+'</td><td>'+vueltaCampo(c,x.dia,x.hoy)+'</td></tr>'}).join("")+'</tbody></table></div>':"")+'</div>':"")+
@@ -1832,6 +1836,22 @@ case "llamarcaja":if(c){if(!S.miCaja){toast("Elegí primero en qué caja estás"
       toast(nomLimpio(c.nombre)+" volvió a retirar · ya está en la cola de vendedores");break}
       if(c){var pv={estado:"espera",vendedor:"",inicioAtencion:null,enCaja:null,cierre:null,seFue:null,llegada:Date.now(),primeraLlegada:c.primeraLlegada||c.llegada,beeper:null,volvio:true,volvioDe:c.estado,atendioAntes:c.primerVendedor||c.vendedor||c.atendioAntes||"",ordenCaja:null,ordenAntes:c.ordenCaja||null};
   if(c.notas&&/Se fue sin ser atendido/.test(c.notas))pv.notas=c.notas.replace(/( · )?Se fue sin ser atendido/,"").trim();upd(id,pv);toast(c.nombre+" volvió y está en la cola")}break;
+    case "rtretiro":case "rtborrar":if(S.volvBusy||(S.perfil!=="recepcion"&&S.perfil!=="admin"))break;
+      var rd=el.dataset.dia||S.dia,rc=rd===S.dia?find(id):null;if(!rc)rc=(S.pendOtros||[]).find(function(x){return x.id===id});if(!rc)break;
+      var rk=id+(act==="rtretiro"?"|ok":"|br");
+      if(S.rtConf!==rk){S.rtConf=rk;clearTimeout(S.rtT);S.rtT=setTimeout(function(){S.rtConf=null;render()},5000);render();break}
+      S.rtConf=null;clearTimeout(S.rtT);var rn=nomLimpio(rc.nombre),hoyK=todayKey();
+      var fin=function(msg){return function(){S.volvBusy=null;S.pendOtros=(S.pendOtros||[]).filter(function(x){return x.id!==id});toast(msg);cargarPend(true);render()}};
+      var mal=function(e){S.volvBusy=null;toast((e&&e.message)||"No se pudo guardar");cargarPend(true);render()};
+      if(act==="rtretiro"){
+        if(rd===hoyK&&find(id)){upd(id,{estado:"entregado",cierre:Date.now(),estadoAntes:rc.estado,retiradoEl:hoyK});toast(rn+" ya retiró su equipo");break}
+        if(S.modo!=="live"){fin(rn+" ya retiró su equipo")();break}
+        S.volvBusy=id;render();gst("marcarRetirado",[rd,id,hoyK]).then(fin(rn+" ya retiró su equipo"),mal)}
+      else{
+        if(rd===S.dia&&find(id)){S.volvBusy=id;render();B.borrar(S.dia,id).then(fin("Se borró a "+rn),mal);break}
+        if(S.modo!=="live"){fin("Se borró a "+rn)();break}
+        S.volvBusy=id;render();gst("borrarCliente",[rd,id]).then(fin("Se borró a "+rn),mal)}
+      break;
     case "volvioret":var pr0=(S.pendOtros||[]).find(function(x){return x.id===id});if(!pr0||S.volvBusy)break;
       if(S.modo!=="live"){S.pendOtros=S.pendOtros.filter(function(x){return x.id!==id});toast(nomLimpio(pr0.nombre)+" volvió a retirar · ya está en la cola de vendedores");render();break}
       S.volvBusy=id;render();gst("volvioPendiente",[el.dataset.dia||pr0._dia,id,todayKey()]).then(function(){S.volvBusy=null;S.pendOtros=(S.pendOtros||[]).filter(function(x){return x.id!==id});toast(nomLimpio(pr0.nombre)+" volvió a retirar · ya está en la cola de vendedores");cargarPend(true);if(esHoy())subscribeDay();render()},
