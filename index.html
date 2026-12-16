@@ -1508,11 +1508,16 @@ function vResMes(){var m=mesKey();cargarMes(false);var md=S.mesD&&S.mesD.m===m?S
       '<div class="kpis">'+kpis([["Ingresos",s(1)],["Compraron",s(2)],["No compraron",s(3)],["Compras directas",s(4)],["Pagas",s(5)],["Señas",s(6)],["Total",s(4)+s(5)+s(6)],["Cambios",s(7)],["Upgrades",s(8)]])+'</div>'+
       (d.url?'<div class="actions"><a class="btn primary" href="'+esc(d.url)+'" target="_blank" rel="noopener">Abrir el archivo del mes ↗</a></div><p class="sub" style="margin:0">El detalle por vendedor, cajero y asesor está en las hojas de cada día de ese archivo.</p>':"")+
       tablaDias(r.slice().sort(function(a,b){return a[0]<b[0]?-1:1}).map(function(f){return [f[0],+f[1]||0,+f[2]||0,+f[3]||0,false]}))}
-  var todos=d.lista||[],cs=todos.filter(function(c){return !c.retiroDe&&!esTec(c)}),pd={};
+  var dc=(d.diasCerrados||[]).slice().sort(function(a,b){return a[0]<b[0]?-1:1}),dcs={};dc.forEach(function(f){dcs[f[0]]=1});
+  var todos=(d.lista||[]).filter(function(c){return !dcs[c._dia]}),cs=todos.filter(function(c){return !c.retiroDe&&!esTec(c)}),pd={};
   cs.forEach(function(c){var x=pd[c._dia]=pd[c._dia]||[c._dia,0,0,0,true];x[1]++;if(COMPRO.indexOf(c.estado)>=0)x[2]++;else if(c.estado==="no_compro"||c.estado==="vuelve")x[3]++});
-  var nd=Object.keys(pd).length;
-  return cab('<p class="sub" style="margin:2px 0 0">'+(nd?nd+' día'+(nd>1?"s":"")+' con registros':"Todavía no hay registros este mes")+' · se actualiza solo cada minuto. Queda así hasta que Administración cierre el mes.</p>')+
-    statsHtml(cs,todos,false,"Totales del mes","Cajeros del mes")+tablaDias(Object.keys(pd).sort().map(function(k){return pd[k]}));
+  var nd=Object.keys(pd).length+dc.length,sc=function(i){return dc.reduce(function(a,f){return a+(+f[i]||0)},0)};
+  var fmtD=function(x){return new Date(x+"T12:00:00").toLocaleDateString("es-AR",{day:"numeric",month:"short"})};
+  var cerr=dc.length?'<div class="panel" style="gap:10px"><div><h2>Días ya cerrados <span class="count">'+dc.length+'</span></h2><p class="sub" style="margin:2px 0 0">Del '+fmtD(dc[0][0])+' al '+fmtD(dc[dc.length-1][0])+'. Están en el archivo del mes; estos son sus totales. Lo de abajo es de los días que siguen abiertos.</p></div>'+
+    '<div class="kpis">'+kpis([["Ingresos",sc(1)],["Compraron",sc(2)],["No compraron",sc(3)],["Compras directas",sc(4)],["Pagas",sc(5)],["Señas",sc(6)],["Total",sc(4)+sc(5)+sc(6)],["Cambios",sc(7)],["Upgrades",sc(8)]])+'</div></div>':"";
+  return cab('<p class="sub" style="margin:2px 0 0">'+(nd?nd+' día'+(nd>1?"s":"")+' con registros':"Todavía no hay registros este mes")+(dc.length?' ('+dc.length+' ya cerrado'+(dc.length>1?"s":"")+')':"")+' · se actualiza solo cada minuto. Queda así hasta que Administración cierre el mes.</p>')+
+    cerr+statsHtml(cs,todos,false,dc.length?"Totales de los días abiertos":"Totales del mes",dc.length?"Cajeros de los días abiertos":"Cajeros del mes")+
+    tablaDias(Object.keys(pd).map(function(k){return pd[k]}).concat(dc.map(function(f){return [f[0],+f[1]||0,+f[2]||0,+f[3]||0,false]})).sort(function(a,b){return a[0]<b[0]?-1:1}));
 }
 function vCajeros(cs,tit){var eq=equipo(),st={};
   function ent(n){if(!n)return null;if(!st[n])st[n]={cob:0,tot:0,sena:0,fact:0,aten:0,tiempos:[]};return st[n]}
@@ -1581,7 +1586,20 @@ function vCierreMes(){
     if(conf&&!busy)h+='<p class="sub" style="margin:0">Se van a pasar al archivo todos los registros de '+esc(mesNombre(m).toLowerCase())+' y se van a borrar de esta planilla. Las estadísticas de ese mes van a seguir viéndose en el Resumen con los totales del archivo.</p>'});
   cerr.forEach(function(m){var x=meses[m];
     h+='<div class="mesfila"><div><b>'+esc(mesNombre(m))+'</b> <span class="st entregado">✓ Cerrado</span> <span class="sub">'+(x.por?'por '+esc(x.por):"")+(x.hora?' · '+new Date(x.hora).toLocaleDateString("es-AR"):"")+'</span></div>'+(x.url?'<a class="btn" href="'+esc(x.url)+'" target="_blank" rel="noopener">Archivo del mes ↗</a>':"")+'</div>'});
-  return h+'</div>'}
+  return h+vCerrarDias()+'</div>'}
+/* Cerrar un rango de días sin cerrar el mes (por ejemplo, del 1° hasta ayer) */
+function diasAbiertos(){return S.dias.filter(function(d){var c=(S.cierres||{})[d]||{};return !c.url&&!(S.meses||{})[d.slice(0,7)]})}
+function vCerrarDias(){var cd=S.cd||{},ayer=diaMenos(1),fmt=function(d){return new Date(d+"T12:00:00").toLocaleDateString("es-AR",{day:"numeric",month:"short"})};
+  var h='<div class="mesfila" style="border-top:1px solid var(--line,rgba(127,127,127,.25));padding-top:12px"><div><b>Cerrar días</b> <span class="sub">· pasa al archivo del mes solo los días que elijas, sin cerrar el mes</span></div>'+(cd.abierto?"":'<button type="button" class="btn" data-act="cdabrir"'+(S.cerrandoMes?" disabled":"")+'>Cerrar días…</button>')+'</div>';
+  if(!cd.abierto)return h;
+  var des=cd.desde||"",has=cd.hasta||"",ok=des&&has&&des<=has&&has<=ayer;
+  var lista=ok?diasAbiertos().filter(function(d){return d>=des&&d<=has}).sort():[];
+  h+='<div class="chips"><button type="button" class="chip" data-act="cdrango" data-v="mes">Del 1° del mes hasta ayer</button><button type="button" class="chip" data-act="cdrango" data-v="todo">Todos los días abiertos hasta ayer</button></div>'+
+    '<div class="row" style="align-items:flex-end"><label class="f" style="flex:0 1 180px">Desde<input type="date" id="cd-desde" value="'+des+'" max="'+ayer+'"></label><label class="f" style="flex:0 1 180px">Hasta<input type="date" id="cd-hasta" value="'+has+'" max="'+ayer+'"></label></div>';
+  if(des&&has&&!ok)h+='<div class="err">Revisá las fechas: «Desde» tiene que ser anterior a «Hasta», y como máximo hasta ayer. El día de hoy no se puede cerrar.</div>';
+  if(ok)h+='<p class="sub" style="margin:0">'+(lista.length?'Se van a pasar al archivo del mes <b>'+lista.length+' día'+(lista.length>1?"s":"")+'</b>: '+lista.map(fmt).join(", ")+'. Se borran de esta planilla y el Resumen del mes los sigue sumando. Los equipos que todavía no se retiraron quedan en la app hasta que Caja los entregue.':'No hay días abiertos con registros en ese rango.')+'</p>';
+  h+='<div class="actions"><button type="button" class="btn primary" data-act="cdok"'+(ok&&lista.length&&!cd.busy?"":" disabled")+'>'+(cd.busy?"Cerrando… (puede tardar un par de minutos)":"Cerrar "+(lista.length?lista.length+" día"+(lista.length>1?"s":""):"días"))+'</button>'+(cd.busy?"":'<button type="button" class="btn ghost" data-act="cdcerrar">Cancelar</button>')+'</div>';
+  return h}
 function diaMenos(n){var d=new Date();d.setDate(d.getDate()-n);return todayKey(d)}
 function vBorrar(){if(S.perfil!=="admin")return "";var b=S.bd||{},ayer=diaMenos(1);
   if(!b.abierto)return '<div class="actions"><button type="button" class="btn ghost" data-act="bdabrir">🗑 Borrar registros de días anteriores…</button></div>';
@@ -1772,6 +1790,13 @@ document.addEventListener("click",function(ev){
     case "verdia":S.resModo="dia";save("resModo","dia");S.dia=v;S.calOpen=false;subscribeDay();render();break;
     case "mesrecargar":cargarMes(true);render();break;
     case "cerrarmes":S.confMes=v;render();break;
+    case "cdabrir":S.cd={abierto:true};render();break;
+    case "cdcerrar":S.cd=null;render();break;
+    case "cdrango":var ay=diaMenos(1),ab=diasAbiertos().filter(function(d){return d<=ay}).sort();S.cd={abierto:true,desde:v==="mes"?ay.slice(0,8)+"01":(ab[0]||ay),hasta:ay};render();break;
+    case "cdok":var cd=S.cd||{};if(cd.busy||!cd.desde||!cd.hasta)break;if(S.modo!=="live"){toast("El cierre solo funciona dentro de Apps Script");break}
+      cd.busy=true;render();gst("cerrarDias",[cd.desde,cd.hasta]).then(function(r){S.cd=null;S.mesD=null;toast("Listo: "+r.dias+" día"+(r.dias>1?"s":"")+" cerrado"+(r.dias>1?"s":"")+(r.cant?" · "+r.cant+" registros pasados al archivo del mes":""));
+        gst("getDias").then(function(l){S.dias=(l||[]).sort().reverse();renderBg()}).catch(function(){});gst("getCierres").then(function(c){S.cierres=c||{};renderBg()}).catch(function(){});subscribeDay();render()})
+        .catch(function(e){cd.busy=false;toast(String(e&&e.message||"No se pudieron cerrar los días"));render()});break;
     case "cerrarmesno":S.confMes=null;render();break;
     case "cerrarmesok":if(S.modo!=="live"){toast("El cierre solo funciona dentro de Apps Script");S.confMes=null;render();break}
       if(S.cerrandoMes)break;S.cerrandoMes=v;render();
@@ -1930,6 +1955,7 @@ document.addEventListener("change",function(ev){
     if(c&&c[f]!==val){var p={};p[f]=val;upd(el.dataset.id,p)}return}
   if(el.id==="bd-desde"||el.id==="bd-hasta"){S.bd=S.bd||{abierto:true};S.bd[el.id==="bd-desde"?"desde":"hasta"]=el.value;S.bd.conf="";render();return}
   if(el.id==="bd-xlsx"){S.bd=S.bd||{abierto:true};S.bd.xlsx=el.checked;return}
+  if(el.id==="cd-desde"||el.id==="cd-hasta"){S.cd=S.cd||{abierto:true};S.cd[el.id==="cd-desde"?"desde":"hasta"]=el.value;render();return}
   if(el.id==="in-citotec"){S.form.citoTec=el.value;return}
   if(/^co-(est|mot|pag|ven|caj)$/.test(el.id)){S.corrD=S.corrD||{};S.corrD[{"co-est":"estado","co-mot":"motivo","co-pag":"pagoMarca","co-ven":"vendedor","co-caj":"cajero"}[el.id]]=el.value;return}
   if(el.id==="in-hcita"){S.form.horaCita=el.value;return}
