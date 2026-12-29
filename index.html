@@ -418,6 +418,7 @@ body{overflow-x:hidden}
 .btn.sena{background:#c27c0e;border-color:#c27c0e;color:#fff}
 .btn.env{background:#1d5bd8;border-color:#1d5bd8;color:#fff}
 .st.vuelve{background:#e7f0ff;color:#1b4fa8}
+.st.retvolvio{background:#d3f9d8;color:#2b8a3e;font-weight:800}
 .idbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--azul) 45%,var(--line));border-radius:8px;padding:8px 12px}
 .idbox span{font-size:.72rem;font-weight:800;letter-spacing:.08em;color:var(--muted)}
 .idbox b{font-family:var(--f-mono);font-size:1.3rem;font-weight:800;color:var(--fg);overflow-wrap:anywhere}
@@ -842,9 +843,15 @@ function setMx(id,i,patch){var c=find(id);if(!c)return;var l=(c.masModelos||[]).
 function factPend(){return S.clientes.filter(function(c){return c.factPend&&c.estado!=="no_compro"})}
 function factTxt(c){return c.factPend?"Falta factura y garantía":c.facturadoPor?"Factura y garantía: "+c.facturadoPor:""}
 function retiroTxt(c){return c.retiroDe?"Retiró hoy (compra del "+c.retiroDe.split("-").reverse().join("/")+")"+(c.entregadoPor?" · entregó "+c.entregadoPor:""):""}
-function credVen(c){return c.primerVendedor||c.vendedor||""}
-function credCaj(c){return c.primerCajero||c.cajero||""}
-function relevoTxt(c){return [c.vendedor&&credVen(c)&&c.vendedor!==credVen(c)?"Lo terminó de atender "+c.vendedor:"",c.cajero&&credCaj(c)&&c.cajero!==credCaj(c)?"Cobró al final "+c.cajero:""].filter(Boolean).join(" · ")}
+/* Estadística: se le cuenta al ÚLTIMO que lo atendió (el que lo terminó). Si volvió a retirar, se le sigue contando al que le vendió. */
+function credVen(c){return c.retirar?(c.atendioAntes||c.vendedor||""):(c.vendedor||c.primerVendedor||"")}
+function credCaj(c){return c.retirar?(c.cobroAntes||c.cajero||""):(c.cajero||c.primerCajero||"")}
+/* Quién lo empezó, si no es el mismo que lo terminó */
+function empVen(c){return !c.retirar&&c.primerVendedor&&c.vendedor&&c.primerVendedor!==c.vendedor?c.primerVendedor:""}
+function empCaj(c){return !c.retirar&&c.primerCajero&&c.cajero&&c.primerCajero!==c.cajero?c.primerCajero:""}
+function relevoTxt(c){return [empVen(c)?"Vendedor: lo empezó "+empVen(c)+" y lo terminó "+c.vendedor:"",empCaj(c)?"Caja: lo empezó "+empCaj(c)+" y cobró "+c.cajero:""].filter(Boolean).join(" · ")}
+/* Volvió a retirar y todavía no se lo entregaron: ya fue atendido, no figura como que lo atiende un vendedor */
+function retPend(c){return !!(c&&c.retirar&&["espera","atencion","caja"].indexOf(c.estado)>=0)}
 var PEND=["retira","retirapago","armado"];
 function retSena(c){return c.pago==="sena"&&!c.saldoPor}
 function volvioTag(c){if(!c.volvio)return "";
@@ -1172,8 +1179,8 @@ function aplicarHalloween(){var temp=temporadaHw(),on=temp&&load("hw",true)!==fa
 function aplicarTema(){var t=S.tema||"auto";if(t==="auto")document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",t);
   var b=document.getElementById("theme-btn");if(b){b.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'+TEMAS[t][1]+'</svg>';b.title="Tema: "+TEMAS[t][0]+" · tocá para cambiar";b.setAttribute("aria-label",b.title)}}
 function pill(c,l,n){return '<span class="pill" style="color:'+c+'"><span class="dot"></span><span style="color:var(--fg)">'+l+'</span> <b style="color:var(--fg)">'+n+'</b></span>'}
-function estadoTxt(c){return c&&c.motivo==="tecnico"&&c.estado==="no_compro"?"SE FUE":ESTADOS[c.estado]||""}
-function stChip(e,c){return '<span class="st '+e+'">'+(c?estadoTxt(c):ESTADOS[e])+'</span>'}
+function estadoTxt(c){return retPend(c)?"ATENDIDO · VOLVIÓ A RETIRAR":c&&c.motivo==="tecnico"&&c.estado==="no_compro"?"SE FUE":ESTADOS[c.estado]||""}
+function stChip(e,c){return '<span class="st '+(retPend(c)?"retvolvio":e)+'">'+(c?estadoTxt(c):ESTADOS[e])+'</span>'}
 function bpHint(){var f=S.form;if(f.beeper===0)return '<span style="color:var(--muted)">Sin beeper</span>';if(!f.beeper)return "";var o=beeperMap()[f.beeper];return o?'<span class="no" style="color:var(--no)">El '+f.beeper+' está en uso: '+esc(o.nombre)+'</span>':'<span style="color:var(--ok)">Beeper '+f.beeper+' libre</span>'}
 function ini(n){var w=nomLimpio(n).split(/\s+/).filter(Boolean);return esc(((w[0]||"?")[0]+((w[1]||"")[0]||"")).toUpperCase())}
 function nomLimpio(n){return String(n||"").replace(/^Ejemplo · /,"").trim()}
@@ -1206,7 +1213,7 @@ function vRecepcion(){cargarPend();
   var enUso=Object.keys(bm).map(Number).sort(function(a,b){return a-b});
   var hoy=S.clientes.filter(function(c){return !esTec(c)}).sort(function(a,b){return (b.llegada||0)-(a.llegada||0)}); // servicio técnico se ve solo en su sector
   var vvd=vuelvenEseDia();
-  var rows=hoy.map(function(c){return '<tr><td class="mono">'+hhmm(c.llegada)+'</td><td>'+esc(c.nombre)+(c.idCliente?' <span class="mono" style="color:var(--muted)">#'+esc(c.idCliente)+'</span>':"")+'</td><td>'+tipoHtml(c)+'</td><td>'+stChip(c.estado,c)+' '+alertTag(c)+(PEND.indexOf(c.estado)>=0&&c.vuelveEl?' '+vueltaInfo(c).chip:"")+'</td><td>'+selVen(c)+'</td><td class="mono">'+fmtMin(mins(c.llegada,c.inicioAtencion))+'</td><td>'+(PEND.indexOf(c.estado)>=0&&esHoy()?'<button class="btn" data-act="volvio" data-id="'+c.id+'" style="background:#1c7ed6;border-color:#1c7ed6;color:#fff;font-weight:700;white-space:nowrap" title="Volvió: lo devuelve a la cola de vendedores con sus datos">↩ Volvió</button>':"")+(c.estado==="espera"?'<button class="btn" data-act="sefue" data-id="'+c.id+'" style="background:var(--no);border-color:var(--no);color:#fff;font-weight:700;white-space:nowrap">'+(S.sefueConf===c.id?"¿Seguro? ✓":"Se fue")+'</button>':"")+'</td></tr>'}).join("");
+  var rows=hoy.map(function(c){return '<tr><td class="mono">'+hhmm(c.llegada)+'</td><td>'+esc(c.nombre)+(c.idCliente?' <span class="mono" style="color:var(--muted)">#'+esc(c.idCliente)+'</span>':"")+'</td><td>'+tipoHtml(c)+'</td><td>'+stChip(c.estado,c)+' '+alertTag(c)+(PEND.indexOf(c.estado)>=0&&c.vuelveEl?' '+vueltaInfo(c).chip:"")+'</td><td>'+selVen(c)+'</td><td class="mono">'+fmtMin(mins(c.llegada,c.inicioAtencion))+'</td><td>'+(PEND.indexOf(c.estado)>=0&&esHoy()?'<button class="btn" data-act="volvio" data-id="'+c.id+'" style="background:#1c7ed6;border-color:#1c7ed6;color:#fff;font-weight:700;white-space:nowrap" title="Volvió: lo devuelve a la cola de vendedores con sus datos">↩ Volvió</button>':"")+(c.estado==="espera"&&!c.retirar?'<button class="btn" data-act="sefue" data-id="'+c.id+'" style="background:var(--no);border-color:var(--no);color:#fff;font-weight:700;white-space:nowrap">'+(S.sefueConf===c.id?"¿Seguro? ✓":"Se fue")+'</button>':"")+'</td></tr>'}).join("");
   return botonAyuda()+'<div class="grid2"><form class="panel" id="f-ingreso" autocomplete="off">'+
     '<div><h2>Nuevo ingreso</h2><p class="sub">Cargá al cliente. En Caja lo llaman por su nombre en la pantalla.</p></div>'+
     '<label class="f">Nombre y apellido<input type="text" id="in-nombre" value="'+esc(f.nombre)+'" placeholder="Ej.: Raúl Sotelo"'+dis+'></label>'+
@@ -1254,10 +1261,11 @@ function filaVuelveEseDia(c,conBoton){var busy=S.volvBusy===c.id;
   return '<tr style="background:rgba(43,138,62,.14);box-shadow:inset 4px 0 0 #2b8a3e"><td class="mono">—</td><td><b>'+esc(c.nombre)+'</b>'+(c.idCliente?' <span class="mono" style="color:var(--muted)">#'+esc(c.idCliente)+'</span>':"")+'</td><td>'+tipoHtml(c)+'</td><td><span class="st" style="background:#d3f9d8;color:#2b8a3e;border-color:#2b8a3e;font-weight:800">🔔 VUELVE A RETIRAR · compra del '+fechaCorta2(c._dia)+'</span></td><td>'+(credVen(c)?ptag(credVen(c)):"—")+'</td><td class="mono">—</td>'+
     (conBoton?'<td><button type="button" class="btn" data-act="volvioret" data-id="'+esc(c.id)+'" data-dia="'+esc(c._dia)+'" style="background:#1c7ed6;border-color:#1c7ed6;color:#fff;font-weight:700;white-space:nowrap"'+(esHoy()&&!busy?"":" disabled")+'>'+(busy?"Enviando…":"↩ Volvió")+'</button></td>':"")+'</tr>'}
 /* Recepción puede elegir quién atiende a cada cliente de «Ingresos del día» */
-function selVen(c){if(!(S.perfil==="recepcion"||S.perfil==="admin")||esTec(c))return ptag(c.vendedor);
+function selVen(c){if(retPend(c))return credVen(c)?ptag(credVen(c))+' <span class="sub" style="margin:0">(ya lo atendió)</span>':"—";
+  if(!(S.perfil==="recepcion"||S.perfil==="admin")||esTec(c))return ptag(c.vendedor)+(empVen(c)?' <span class="sub" style="margin:0">(empezó '+esc(empVen(c))+')</span>':"");
   var vs=equipo().vendedores.slice(),act=c.vendedor||"";if(act&&vs.indexOf(act)<0)vs.unshift(act);
   var libre=c.estado==="espera"||c.estado==="atencion";
-  return '<select class="selven" data-act="setven" data-id="'+esc(c.id)+'" title="Cambiar quién lo atiende"'+(act?' style="border-left:6px solid '+pcolor(act)+'"':"")+'>'+(libre||!act?'<option value=""'+(act?"":" selected")+'>— Nadie</option>':"")+vs.map(function(n){return '<option value="'+esc(n)+'"'+(n===act?" selected":"")+'>'+esc(n)+'</option>'}).join("")+'</select>'}
+  return '<select class="selven" data-act="setven" data-id="'+esc(c.id)+'" title="Cambiar quién lo atiende"'+(act?' style="border-left:6px solid '+pcolor(act)+'"':"")+'>'+(libre||!act?'<option value=""'+(act?"":" selected")+'>— Nadie</option>':"")+vs.map(function(n){return '<option value="'+esc(n)+'"'+(n===act?" selected":"")+'>'+esc(n)+'</option>'}).join("")+'</select>'+(empVen(c)?' <span class="sub" style="margin:0;white-space:nowrap">(empezó '+esc(empVen(c))+')</span>':"")}
 function vRetiros(){if(S.retAbierto==null)S.retAbierto=load("retAbierto",false);
   var l=(esHoy()?S.clientes.filter(function(c){return PEND.indexOf(c.estado)>=0}).map(function(c){return {c:c,dia:S.dia,hoy:true}}):[])
     .concat((S.pendOtros||[]).filter(function(c){return c._dia!==todayKey()&&/^\d{4}-\d{2}-\d{2}$/.test(c._dia||"")&&!S.clientes.some(function(x){return x.id===c.id||x.origId===c.id})}).map(function(c){return {c:c,dia:c._dia,hoy:false}}));
@@ -1307,7 +1315,7 @@ function vVendedores(){
     notaBox(c,"ne")+'<div class="actions" style="justify-content:space-between;align-items:center">'+waitTag(c)+'<button class="btn primary" data-act="atender" data-id="'+c.id+'"'+(yo&&esHoy()?"":" disabled")+'>Atender</button></div></article>'}).join("")+'</div>':'<div class="empty">No hay nadie esperando.</div>')+'</div>'+
   '<div style="display:flex;flex-direction:column;gap:12px"><h2>'+(yo?"Mis clientes":"En atención")+' <span class="count">'+(yo?mios.length:otros.length)+'</span></h2>'+
   (yo?(mios.length?'<div class="cards">'+mios.map(cardAtencion).join("")+'</div>':'<div class="empty">No tenés clientes en atención. Tomá al siguiente de la cola.</div>'):"")+
-  (otros.length?'<div class="tbl-wrap"><table><thead><tr><th>ID / Nombre</th><th>Tipo de compra</th><th>Atiende</th><th>Desde</th><th></th></tr></thead><tbody>'+otros.map(function(c){return '<tr><td>'+esc(c.nombre)+(c.idCliente?' <span class="idmini">ID '+esc(c.idCliente)+'</span>':"")+'</td><td>'+tipoHtml(c)+'</td><td>'+ptag(c.vendedor)+(credVen(c)&&credVen(c)!==c.vendedor?' <span class="sub" style="margin:0">(empezó '+esc(credVen(c))+')</span>':"")+'</td><td class="mono">'+hhmm(c.inicioAtencion)+'</td><td>'+(yo&&esHoy()?'<button type="button" class="btn ghost" data-act="relevar" data-id="'+c.id+'" style="white-space:nowrap">Lo termino yo</button>':"")+'</td></tr>'}).join("")+'</tbody></table></div>':"")+
+  (otros.length?'<div class="tbl-wrap"><table><thead><tr><th>ID / Nombre</th><th>Tipo de compra</th><th>Atiende</th><th>Desde</th><th></th></tr></thead><tbody>'+otros.map(function(c){return '<tr><td>'+esc(c.nombre)+(c.idCliente?' <span class="idmini">ID '+esc(c.idCliente)+'</span>':"")+'</td><td>'+tipoHtml(c)+'</td><td>'+ptag(c.vendedor)+(empVen(c)?' <span class="sub" style="margin:0">(empezó '+esc(empVen(c))+')</span>':"")+'</td><td class="mono">'+hhmm(c.inicioAtencion)+'</td><td>'+(yo&&esHoy()?'<button type="button" class="btn ghost" data-act="relevar" data-id="'+c.id+'" style="white-space:nowrap">Lo termino yo</button>':"")+'</td></tr>'}).join("")+'</tbody></table></div>':"")+
   '</div>';
 }
 function vTecnicos(){COLOR_TEC=true;try{return vTecnicos_()}finally{COLOR_TEC=false}}
@@ -1349,7 +1357,7 @@ function cardRetiroCaja(c){var sena=retSena(c),ok=!!S.cajero;
   (ok?"":'<p class="sub">Elegí quién cobra para entregar el equipo.</p>')+'</article>'}
 function cardAtencion(c){if(c.retirar)return cardRetiroVen(c);
   var eq=equipo(), ex=c.extras||[];
-  return '<article class="card atencion"><div class="card-h">'+bnum(c)+'<div class="who"><div class="name">'+esc(c.nombre)+'</div><div class="meta">'+tipoHtml(c)+' · atendiendo hace '+fmtMin(mins(c.inicioAtencion))+(credVen(c)&&credVen(c)!==c.vendedor?' · lo empezó '+ptag(credVen(c)):"")+'</div>'+(c.volvio?'<div style="margin-top:4px">'+volvioTag(c)+'</div>':"")+'</div>'+(factTag(c)?'<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">'+factTag(c)+'</div>':"")+'</div>'+
+  return '<article class="card atencion"><div class="card-h">'+bnum(c)+'<div class="who"><div class="name">'+esc(c.nombre)+'</div><div class="meta">'+tipoHtml(c)+' · atendiendo hace '+fmtMin(mins(c.inicioAtencion))+(empVen(c)?' · lo empezó '+ptag(empVen(c)):"")+'</div>'+(c.volvio?'<div style="margin-top:4px">'+volvioTag(c)+'</div>':"")+'</div>'+(factTag(c)?'<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">'+factTag(c)+'</div>':"")+'</div>'+
   idBox(c)+'<div class="f mfield"><label for="mo-'+c.id+'">Modelo</label><div class="mrow"><textarea class="mta" rows="3" id="mo-'+c.id+'" data-field="modelo" data-id="'+c.id+'" placeholder="Escribí para buscar el modelo…" autocomplete="off" spellcheck="false">'+esc(c.modelo||"")+'</textarea>'+
   '</div></div>'+
   '<div class="row"><label class="f" style="flex:0 1 110px">Unidades<input type="text" inputmode="numeric" id="un-'+c.id+'" data-field="unidades" data-id="'+c.id+'" value="'+esc(c.unidades||1)+'"></label>'+
@@ -1474,11 +1482,11 @@ function vTablero(){
 }
 /* cs: clientes que cuentan como ingresos · todos: incluye los retiros (para los cobros de Caja) · live: el día que se está viendo */
 function statsHtml(cs,todos,live,titulo,titCaj){
-  var cerr=cs.filter(function(c){return ["entregado","armado","retira","retirapago","envio"].indexOf(c.estado)>=0});
+  var cerr=cs.filter(function(c){return retPend(c)||["entregado","armado","retira","retirapago","envio"].indexOf(c.estado)>=0}); // si volvió a retirar, la venta ya estaba hecha
   var cnt=function(m){return cs.filter(function(c){return c.motivo===m&&c.estado!=="no_compro"}).length};
   var kp=(live?[["Personas esperando",byEstado("espera").length],["Esperando de armado",byEstado("armado").length]]:[["Ingresos",cs.filter(function(c){return !esTec(c)}).length]])
     .concat([["Compras directas",cnt("compra")],["Pagas",cnt("paga")],["Señas",cnt("sena")],["Total",cnt("compra")+cnt("paga")+cnt("sena")],["Cambios",cnt("cambio")],["Upgrades",cnt("upgrade")]]);
-  var kp2=[["Compraron",cs.filter(function(c){return COMPRO.indexOf(c.estado)>=0}).length],["No compraron",cs.filter(function(c){return (c.estado==="no_compro"||c.estado==="vuelve")&&!esTec(c)}).length]];
+  var kp2=[["Compraron",cs.filter(function(c){return (retPend(c)||COMPRO.indexOf(c.estado)>=0)}).length],["No compraron",cs.filter(function(c){return (c.estado==="no_compro"||c.estado==="vuelve")&&!esTec(c)}).length]];
   var porMot={};Object.keys(MOTIVOS).forEach(function(k){if(k!=="tecnico")porMot[k]=0});cs.forEach(function(c){if(!esTec(c))porMot[c.motivo]=(porMot[c.motivo]||0)+1});
   var porVen={};cerr.forEach(function(c){if(credVen(c))porVen[credVen(c)]=(porVen[credVen(c)]||0)+1});
   var porAse={};cerr.forEach(function(c){if(c.asesor)porAse[c.asesor]=(porAse[c.asesor]||0)+1});
@@ -1510,7 +1518,7 @@ function vResMes(){var m=mesKey();cargarMes(false);var md=S.mesD&&S.mesD.m===m?S
       tablaDias(r.slice().sort(function(a,b){return a[0]<b[0]?-1:1}).map(function(f){return [f[0],+f[1]||0,+f[2]||0,+f[3]||0,false]}))}
   var dc=(d.diasCerrados||[]).slice().sort(function(a,b){return a[0]<b[0]?-1:1}),dcs={};dc.forEach(function(f){dcs[f[0]]=1});
   var todos=(d.lista||[]).filter(function(c){return !dcs[c._dia]}),cs=todos.filter(function(c){return !c.retiroDe&&!esTec(c)}),pd={};
-  cs.forEach(function(c){var x=pd[c._dia]=pd[c._dia]||[c._dia,0,0,0,true];x[1]++;if(COMPRO.indexOf(c.estado)>=0)x[2]++;else if(c.estado==="no_compro"||c.estado==="vuelve")x[3]++});
+  cs.forEach(function(c){var x=pd[c._dia]=pd[c._dia]||[c._dia,0,0,0,true];x[1]++;if((retPend(c)||COMPRO.indexOf(c.estado)>=0))x[2]++;else if(c.estado==="no_compro"||c.estado==="vuelve")x[3]++});
   var nd=Object.keys(pd).length+dc.length,sc=function(i){return dc.reduce(function(a,f){return a+(+f[i]||0)},0)};
   var fmtD=function(x){return new Date(x+"T12:00:00").toLocaleDateString("es-AR",{day:"numeric",month:"short"})};
   var cerr=dc.length?'<div class="panel" style="gap:10px"><div><h2>Días ya cerrados <span class="count">'+dc.length+'</span></h2><p class="sub" style="margin:2px 0 0">Del '+fmtD(dc[0][0])+' al '+fmtD(dc[dc.length-1][0])+'. Están en el archivo del mes; estos son sus totales. Lo de abajo es de los días que siguen abiertos.</p></div>'+
@@ -1526,7 +1534,7 @@ function vCajeros(cs,tit){var eq=equipo(),st={};
     var cobrado=["entregado","armado","retira","retirapago","envio"].indexOf(c.estado)>=0;
     if(cobrado&&credCaj(c)){var e=ent(credCaj(c));e.cob++;if(c.pago==="sena")e.sena++;else if(c.pago==="total")e.tot++;if(c.enCaja&&c.cierre&&c.cierre>c.enCaja)e.tiempos.push((c.cierre-c.enCaja)/60000)}
     if(c.facturadoPor)ent(c.facturadoPor).fact++;
-    var at=c.primerCajaAt||(c.cajaAt&&c.cajaAt.n?c.cajaAt.n:(cobrado?credCaj(c):""));if(at)ent(at).aten++});
+    var at=cobrado&&credCaj(c)?credCaj(c):(c.cajaAt&&c.cajaAt.n?c.cajaAt.n:c.primerCajaAt);if(at)ent(at).aten++});
   var ns=Object.keys(st).sort(function(a,b){return (st[b].aten+st[b].cob+st[b].fact)-(st[a].aten+st[a].cob+st[a].fact)});
   var tot=ns.reduce(function(a,n){return a+st[n].aten},0);
   var h='<div class="panel" style="gap:10px"><div><h2>'+(tit||"Cajeros del día")+'</h2><p class="sub" style="margin:2px 0 0">Cuántos clientes atendió cada uno en Caja.</p></div>';
@@ -1653,8 +1661,8 @@ function aplicarCorr(c){var g=function(id){var e=document.getElementById(id);ret
     if(est==="atencion"&&!c.inicioAtencion)p.inicioAtencion=Date.now()}
   if(mot&&mot!==c.motivo)p.motivo=mot;
   if(pm!=null&&pm!==(c.pagoMarca||""))p.pagoMarca=pm;
-  if(ven!=null&&ven!==credVen(c)&&!(est==="espera")){p.vendedor=ven;p.primerVendedor=ven}
-  if(caj!=null&&caj!==credCaj(c)){p.cajero=caj;p.primerCajero=caj}
+  if(ven!=null&&ven!==credVen(c)&&!(est==="espera")){if(c.retirar)p.atendioAntes=ven;else{p.vendedor=ven;p.primerVendedor=ven}}
+  if(caj!=null&&caj!==credCaj(c)){if(c.retirar)p.cobroAntes=caj;else{p.cajero=caj;p.primerCajero=caj}}
   return p}
 var COLS_ST=["FECHA CITA","HORA CITA","NOMBRE Y APELLIDO","TELÉFONO","ID CLIENTE","LO CITÓ","ATENDIÓ","ESTADO","LLEGÓ","ATENCIÓN","CIERRE","NOTAS"];
 function filaST(c){return [fechaCita(c),c.horaCita||"",c.nombre||"",c.telefono||"",c.idCliente||"",c.citoTec||"",c.vendedor||"",estadoTxt(c),hhmm(c.llegada),hhmm(c.inicioAtencion),hhmm(c.cierre),c.notas||""]}
@@ -1673,7 +1681,7 @@ function vRegistro(){
   return vBuscar()+selDia()+vExcelDia()+vCierreMes()+vBorrar()+
 '<div style="display:flex;flex-direction:column;gap:12px"><div class="row" style="justify-content:space-between;align-items:center"><h2>Registro del día <span class="count">'+all.length+'</span></h2>'+(all.length?'<button class="btn" data-act="copiar">Copiar para la planilla</button>':"")+'</div>'+
   (all.length?'<div class="tbl-wrap"><table><thead><tr>'+ORDEN_REG.map(function(i){return '<th>'+COLS[i]+'</th>'}).join("")+'<th>Atención</th><th>Caja</th><th>Cierre</th>'+'</tr></thead><tbody>'+
-  all.map(function(c){var r=fila(c);return '<tr>'+ORDEN_REG.map(function(i){return [r[i],i]}).map(function(p){var v=p[0],i=p[1];return '<td'+(i===2||i===11?' class="wrap-t"':(i===1||i===12?' class="mono"':""))+'>'+(i===0&&(puedeCorr()||(S.perfil==="recepcion"&&PEND.indexOf(c.estado)>=0&&esHoy()))?esc(v)+'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">'+(PEND.indexOf(c.estado)>=0&&esHoy()&&S.perfil!=="caja"?'<button type="button" class="btn" data-act="volvio" data-id="'+c.id+'" style="padding:4px 10px;font-size:.8rem;background:#1c7ed6;border-color:#1c7ed6;color:#fff;font-weight:700">↩ Volvió</button>':"")+(puedeCorr()?'<button type="button" class="btn ghost" data-act="corr" data-id="'+c.id+'" style="padding:4px 8px;font-size:.8rem">✏️ Corregir</button>':"")+'</div>':i===6?stChip(c.estado,c):i===4?tipoHtml(c):i===11?celdaNotas(c):(i===8||i===9)?(v==="TRUE"?'<span class="tic" title="Sí">✓</span>':""):esc(v))+'</td>'}).join("")+'<td class="mono">'+hhmm(c.inicioAtencion)+'</td><td class="mono">'+hhmm(c.enCaja)+'</td><td class="mono">'+hhmm(c.cierre)+'</td>'+'</tr>'+(puedeCorr()&&S.corr===c.id?filaCorr(c):"")}).join("")+'</tbody></table></div>':'<div class="empty">No hay registros para este día.</div>')+'</div>';
+  all.map(function(c){var r=fila(c);return '<tr>'+ORDEN_REG.map(function(i){return [r[i],i]}).map(function(p){var v=p[0],i=p[1];return '<td'+(i===2||i===11?' class="wrap-t"':(i===1||i===12?' class="mono"':""))+'>'+(i===0&&(puedeCorr()||(S.perfil==="recepcion"&&PEND.indexOf(c.estado)>=0&&esHoy()))?esc(v)+'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">'+(PEND.indexOf(c.estado)>=0&&esHoy()&&S.perfil!=="caja"?'<button type="button" class="btn" data-act="volvio" data-id="'+c.id+'" style="padding:4px 10px;font-size:.8rem;background:#1c7ed6;border-color:#1c7ed6;color:#fff;font-weight:700">↩ Volvió</button>':"")+(puedeCorr()?'<button type="button" class="btn ghost" data-act="corr" data-id="'+c.id+'" style="padding:4px 8px;font-size:.8rem">✏️ Corregir</button>':"")+'</div>':i===6?stChip(c.estado,c):i===4?tipoHtml(c):i===11?celdaNotas(c):(i===8||i===9)?(v==="TRUE"?'<span class="tic" title="Sí">✓</span>':""):i===5&&empVen(c)?esc(v)+'<div class="sub" style="margin:0">empezó '+esc(empVen(c))+'</div>':i===7&&empCaj(c)?esc(v)+'<div class="sub" style="margin:0">empezó '+esc(empCaj(c))+'</div>':esc(v))+'</td>'}).join("")+'<td class="mono">'+hhmm(c.inicioAtencion)+'</td><td class="mono">'+hhmm(c.enCaja)+'</td><td class="mono">'+hhmm(c.cierre)+'</td>'+'</tr>'+(puedeCorr()&&S.corr===c.id?filaCorr(c):"")}).join("")+'</tbody></table></div>':'<div class="empty">No hay registros para este día.</div>')+'</div>';
 }
 function kpis(kp){return kp.map(function(k){return '<div class="kpi"><div class="l">'+k[0]+'</div><div class="v">'+(k[1]==null?"—":k[1])+(k[2]&&k[1]!=null?' <small>'+k[2]+'</small>':"")+'</div></div>'}).join("")}
 function bars(t,arr,pp){var mx=Math.max.apply(null,arr.map(function(x){return x[1]}).concat([1]));arr.sort(function(a,b){return b[1]-a[1]});
@@ -1826,8 +1834,8 @@ document.addEventListener("click",function(ev){
     case "cambiook":if(c){if(S.cambioConf!==id){S.cambioConf=id;clearTimeout(S.cambioT);S.cambioT=setTimeout(function(){S.cambioConf=null;render()},4000);render();break}
   S.cambioConf=null;clearTimeout(S.cambioT);upd(id,{estado:"entregado",cierre:Date.now(),pago:"sin",cobrado:false,cambioOk:true});toast("Cambio realizado: "+nomLimpio(c.nombre))}break;
 case "sefue":if(S.sefueConf!==id){S.sefueConf=id;clearTimeout(S.sefueT);S.sefueT=setTimeout(function(){S.sefueConf=null;render()},4000);render();break}S.sefueConf=null;clearTimeout(S.sefueT);upd(id,{estado:"no_compro",cierre:Date.now(),notas:((c&&c.notas)?c.notas+" · ":"")+"Se fue sin ser atendido"});break;
-    case "relevar":if(c&&S.yo&&c.estado==="atencion"){upd(id,{vendedor:S.yo,primerVendedor:c.primerVendedor||c.vendedor||S.yo});toast("Ahora lo terminás vos · se le cuenta a "+(c.primerVendedor||c.vendedor||S.yo))}break;
-case "trelevar":if(c&&S.tec&&c.estado==="atencion"){upd(id,{vendedor:S.tec,primerVendedor:c.primerVendedor||c.vendedor||S.tec});toast("Ahora lo terminás vos · se le cuenta a "+(c.primerVendedor||c.vendedor||S.tec))}break;
+    case "relevar":if(c&&S.yo&&c.estado==="atencion"){upd(id,{vendedor:S.yo,primerVendedor:c.primerVendedor||c.vendedor||S.yo});toast("Ahora lo terminás vos · en la estadística se te cuenta a vos"+(c.retirar?"":" (queda registrado que lo empezó "+(c.primerVendedor||c.vendedor||S.yo)+")"))}break;
+case "trelevar":if(c&&S.tec&&c.estado==="atencion"){upd(id,{vendedor:S.tec,primerVendedor:c.primerVendedor||c.vendedor||S.tec});toast("Ahora lo terminás vos · en la estadística se te cuenta a vos (queda registrado que lo empezó "+(c.primerVendedor||c.vendedor||S.tec)+")")}break;
 case "atender":if(c&&c.estado==="espera"&&S.yo&&!esTec(c)){upd(id,{estado:"atencion",vendedor:S.yo,primerVendedor:c.primerVendedor||S.yo,inicioAtencion:Date.now()});toast("Atendés a "+nomLimpio(c.nombre))}break;
     case "rellamar":if(c){upd(id,{llamado:llamadoVend(c,c.vendedor||S.yo)});toast("🔊 Llamando otra vez a "+nomLimpio(c.nombre))}break;
     case "cajatomar":if(c&&S.cajero){upd(id,{primerCajaAt:c.primerCajaAt||S.cajero,cajaAt:{n:S.cajero,caja:S.miCaja||"",ts:Date.now()}});toast("Atendés a "+nomLimpio(c.nombre))}break;
@@ -1859,7 +1867,7 @@ case "llamarcaja":if(c){if(!S.miCaja){toast("Elegí primero en qué caja estás"
     case "vuelvetarde":upd(id,{estado:"vuelve",seFue:Date.now()});toast((c?c.nombre:"El cliente")+" vuelve más tarde");break;
     case "volvio":if(c&&PEND.indexOf(c.estado)>=0){upd(id,{estado:"espera",vendedor:"",inicioAtencion:null,enCaja:null,cierre:null,seFue:null,cajaAt:null,llamado:null,llegada:Date.now(),primeraLlegada:c.primeraLlegada||c.llegada,beeper:null,volvio:true,retirar:true,volvioDe:c.estado,atendioAntes:credVen(c),cobroAntes:credCaj(c),ordenCaja:null,ordenAntes:c.ordenCaja||null});
       toast(nomLimpio(c.nombre)+" volvió a retirar · ya está en la cola de vendedores");break}
-      if(c){var pv={estado:"espera",vendedor:"",inicioAtencion:null,enCaja:null,cierre:null,seFue:null,llegada:Date.now(),primeraLlegada:c.primeraLlegada||c.llegada,beeper:null,volvio:true,volvioDe:c.estado,atendioAntes:c.primerVendedor||c.vendedor||c.atendioAntes||"",ordenCaja:null,ordenAntes:c.ordenCaja||null};
+      if(c){var pv={estado:"espera",vendedor:"",inicioAtencion:null,enCaja:null,cierre:null,seFue:null,llegada:Date.now(),primeraLlegada:c.primeraLlegada||c.llegada,beeper:null,volvio:true,volvioDe:c.estado,atendioAntes:c.vendedor||c.primerVendedor||c.atendioAntes||"",ordenCaja:null,ordenAntes:c.ordenCaja||null};
   if(c.notas&&/Se fue sin ser atendido/.test(c.notas))pv.notas=c.notas.replace(/( · )?Se fue sin ser atendido/,"").trim();upd(id,pv);toast(c.nombre+" volvió y está en la cola")}break;
     case "rtretiro":case "rtborrar":if(S.volvBusy||(S.perfil!=="recepcion"&&S.perfil!=="admin"))break;
       var rd=el.dataset.dia||S.dia,rc=rd===S.dia?find(id):null;if(!rc)rc=(S.pendOtros||[]).find(function(x){return x.id===id});if(!rc)break;
