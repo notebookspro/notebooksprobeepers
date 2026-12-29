@@ -1051,7 +1051,7 @@ function revisarLlamados(){var l=llamadosHoy(),max=l.length?l[0].llamado.ts:0;
   if(S.ultLlamado===null){if(S.datosListos)S.ultLlamado=max;return}
   var nuevos=l.filter(function(c){return c.llamado.ts>S.ultLlamado&&Date.now()-c.llamado.ts<120000}).reverse();
   if(max>S.ultLlamado)S.ultLlamado=max;
-  nuevos.forEach(function(c){if(vozPro()&&(c.llamado.modo||"voz")==="voz")pedirAudio(c.llamado.txt).catch(function(){});S.colaVoz=(S.colaVoz||[]).concat([{txt:c.llamado.txt,id:c.id,ts:c.llamado.ts,modo:c.llamado.modo||'voz',rep:c.llamado.rep||(c.llamado.tipo==='vendedor'?1:2)}])});
+  nuevos.forEach(function(c){if(vozPro()&&(c.llamado.modo||"voz")==="voz")pedirAudio(c.llamado.txt).then(bufferDe).catch(function(){});S.colaVoz=(S.colaVoz||[]).concat([{txt:c.llamado.txt,id:c.id,ts:c.llamado.ts,modo:c.llamado.modo||'voz',rep:c.llamado.rep||(c.llamado.tipo==='vendedor'?1:2)}])});
   if(nuevos.length)siguienteVoz()}
 var AC=null;
 function marimba(veces,vol){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();var t=AC.currentTime,v=vol||0.22,notas=[];
@@ -1065,18 +1065,35 @@ function puntajeVoz(v){var n=v.name+" "+v.lang,p=0;if(/natural|neural|online/i.t
   if(/es[-_]AR/i.test(v.lang))p+=30;else if(/es[-_](419|US|MX|CO|CL|UY)/i.test(v.lang))p+=20;else if(/es[-_]ES/i.test(v.lang))p+=5;if(v.localService===false)p+=5;return p}
 function vozEs(){var vs=vocesEs();if(!vs.length)return null;var elegida=load("voz","");if(elegida){var e=vs.find(function(v){return v.name===elegida});if(e)return e}
   return vs.slice().sort(function(a,b){return puntajeVoz(b)-puntajeVoz(a)})[0]}
-function decir(txt,fin0){var hecho=false,fin=function(){if(hecho)return;hecho=true;clearTimeout(tg);fin0&&fin0()},tg=setTimeout(fin,txt.length*110+3500);try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(txt);var v=vozEs();if(v)u.voice=v;u.lang=v?v.lang:"es-AR";u.rate=+load("vozVel",1)||1;u.pitch=+load("vozTono",1)||1;u.volume=1;u.onend=fin;u.onerror=fin;speechSynthesis.speak(u)}catch(e){fin()}}
+function decir(txt,fin0,vForzada){var hecho=false,ss=window.speechSynthesis,fin=function(){if(hecho)return;hecho=true;clearTimeout(tg);clearTimeout(tArr);clearInterval(tVivo);S._utt=null;fin0&&fin0()},tg=setTimeout(fin,txt.length*110+3500),tArr=null,tVivo=null;
+  // Arreglos para que la voz del navegador no se trabe: se guarda la frase (Chrome la pierde y no avisa el final), se le da un empujón cada 3 s,
+  // y si una voz por internet no arranca en 2,5 s se vuelve a intentar con una voz instalada en la compu.
+  try{if(!ss)return fin();var limpiar=ss.speaking||ss.pending;if(limpiar)ss.cancel();
+    setTimeout(function(){if(hecho)return;try{var u=new SpeechSynthesisUtterance(txt),v=vForzada||vozEs(),arranco=false;if(v)u.voice=v;u.lang=v?v.lang:"es-AR";u.rate=+load("vozVel",1)||1;u.pitch=+load("vozTono",1)||1;u.volume=1;S._utt=u;
+      u.onstart=function(){arranco=true;clearTimeout(tArr)};u.onend=fin;u.onerror=fin;
+      if(v&&v.localService===false&&!vForzada){tArr=setTimeout(function(){if(arranco||hecho)return;var loc=vozLocal();if(!loc)return;hecho=true;clearTimeout(tg);clearInterval(tVivo);try{ss.cancel()}catch(e){}setTimeout(function(){decir(txt,fin0,loc)},120)},2500)}
+      tVivo=setInterval(function(){try{if(ss.paused||ss.speaking)ss.resume()}catch(e){}},3000);
+      ss.resume();ss.speak(u)}catch(e){fin()}},limpiar?150:0)}catch(e){fin()}}
+function vozLocal(){var vs=vocesEs().filter(function(v){return v.localService!==false});return vs.sort(function(a,b){return puntajeVoz(b)-puntajeVoz(a)})[0]||null}
 function campana(){marimba(2,0.3)}
 function vozPro(){return S.modo==="live"&&S.voz&&S.voz.prov&&S.voz.prov!=="navegador"}
 var AUDIOS={};
 function pedirAudio(txt,prov){var k=(prov||"")+"|"+txt;if(!AUDIOS[k])AUDIOS[k]=gst("sintetizar",[txt,prov||""]).then(function(r){if(!r||!r.b64)throw new Error("sin audio");return "data:"+(r.mime||"audio/mpeg")+";base64,"+r.b64}).catch(function(e){delete AUDIOS[k];throw e});return AUDIOS[k]}
-function tocarAudio(url,fin0){var hecho=false,fin=function(ok){if(hecho)return;hecho=true;clearTimeout(tg);fin0&&fin0(ok)},tg=setTimeout(function(){fin(false)},12000);
-  try{var a=new Audio(url);a.volume=1;a.onended=function(){fin(true)};a.onerror=function(){fin(false)};var pr=a.play();if(pr&&pr.catch)pr.catch(function(){fin(false)})}catch(e){fin(false)}}
+// La voz profesional se decodifica entera en memoria y se toca con Web Audio: así no se traba aunque la pantalla esté ocupada actualizando.
+var BUFS={},BUFS_ORDEN=[];
+function bufferDe(url){if(BUFS[url])return BUFS[url];BUFS_ORDEN.push(url);while(BUFS_ORDEN.length>12)delete BUFS[BUFS_ORDEN.shift()];BUFS[url]=new Promise(function(ok,mal){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+  var b=atob(url.split(",")[1]),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);
+  var r=AC.decodeAudioData(a.buffer,ok,mal);if(r&&r.then)r.then(ok,mal)}catch(e){mal(e)}}).catch(function(e){delete BUFS[url];throw e});return BUFS[url]}
+function tocarAudio(url,fin0){var hecho=false,fin=function(ok){if(hecho)return;hecho=true;clearTimeout(tg);fin0&&fin0(ok)},tg=setTimeout(function(){fin(false)},15000);
+  var conElemento=function(){try{var a=new Audio(url);a.preload="auto";a.volume=1;a.onended=function(){fin(true)};a.onerror=function(){fin(false)};var pr=a.play();if(pr&&pr.catch)pr.catch(function(){fin(false)})}catch(e){fin(false)}};
+  try{if(AC&&AC.state==="suspended")AC.resume()}catch(e){}
+  bufferDe(url).then(function(buf){if(hecho)return;try{if(AC.state==="suspended")AC.resume();var src=AC.createBufferSource();src.buffer=buf;src.connect(AC.destination);src.onended=function(){fin(true)};S._src=src;src.start(AC.currentTime+0.05);
+    clearTimeout(tg);tg=setTimeout(function(){fin(true)},buf.duration*1000+3000)}catch(e){conElemento()}}).catch(conElemento)}
 function anunciar(it,fin){S.hablando=it.id||"prueba";render();if(it.modo==="sonido"){campana();setTimeout(function(){S.hablando=null;render();fin&&fin()},2400);return}var veces=it.rep||1;
   var terminar=function(){S.hablando=null;render();fin&&fin()};
   var conNavegador=function(){function una(k){decir(it.txt,function(){if(k+1<veces)setTimeout(function(){una(k+1)},700);else terminar()})}setTimeout(function(){una(0)},150)};
   if(!vozPro()&&!it.prov)return conNavegador();
-  var listo=false,corte=setTimeout(function(){if(!listo){listo=true;conNavegador()}},6000);
+  var listo=false,corte=setTimeout(function(){if(!listo){listo=true;conNavegador()}},9000);
   pedirAudio(it.txt,it.prov).then(function(url){if(listo)return;listo=true;clearTimeout(corte);
     function una(k){tocarAudio(url,function(ok){if(!ok&&k===0){conNavegador();return}if(k+1<veces)setTimeout(function(){una(k+1)},700);else terminar()})}una(0)})
   .catch(function(e){if(listo)return;listo=true;clearTimeout(corte);if(it.prov){toast(String(e&&e.message||"No se pudo generar la voz"));terminar()}else conNavegador()})}
